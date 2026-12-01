@@ -4,6 +4,6 @@
 
 Acesse: https://tiagodeazevedoferreira.github.io/ROMEU/
 
-O Roameo pesquisa pontos de interesse com dados abertos do OpenStreetMap, permite votar e organiza um roteiro por proximidade. Cada atração também oferece pesquisa externa no Tripadvisor.
+Pesquisa de pontos de interesse com OpenStreetMap, consulta externa ao Tripadvisor, votos locais, roteiro por proximidade, mapas e links de rotas.
 
-Consulte [ROAMEO.md](./ROAMEO.md) para fontes, políticas de uso e limitações.
+Consulte [ROAMEO.md](./ROAMEO.md) para fontes, políticas de uso e limitações conhecidas.
