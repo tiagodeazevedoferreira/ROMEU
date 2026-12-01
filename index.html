@@ -49,21 +49,29 @@ function categoryFor(t){if(t.tourism==="museum"||t.amenity==="arts_centre")retur
 function emojiFor(c){if(/museu|cultura/i.test(c))return "🖼️";if(/história/i.test(c))return "🏛️";if(/miradouro/i.test(c))return "🌅";if(/natureza|lazer/i.test(c))return "🌳";if(/gastronomia/i.test(c))return "🍽️";return "📍"}
 async function searchOpenPlaces(place,geo){
  const key="poi-"+place.toLocaleLowerCase("pt-BR");let cached=cacheGet(key);if(cached)return cached;
- const q='[out:json][timeout:25];(nwr(around:12000,'+geo.lat+','+geo.lon+')["tourism"~"attraction|museum|gallery|viewpoint|zoo|theme_park|aquarium|artwork"];nwr(around:12000,'+geo.lat+','+geo.lon+')["historic"];nwr(around:12000,'+geo.lat+','+geo.lon+')["leisure"="park"];nwr(around:12000,'+geo.lat+','+geo.lon+')["amenity"~"restaurant|cafe"];);out center tags 60;';
- const endpoints=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"];let last;
- for(let i=0;i<endpoints.length;i++){
+ // Consultas mais leves: em grandes cidades, restaurantes/cafés em 12 km geram
+ // resultados demais e fazem o Overpass exceder o tempo de resposta.
+ const plans=[
+  {endpoint:"https://overpass-api.de/api/interpreter",radius:7000,timeout:20000},
+  {endpoint:"https://overpass.kumi.systems/api/interpreter",radius:5000,timeout:20000}
+ ];
+ let last;
+ for(let i=0;i<plans.length;i++){
+  const plan=plans[i];
+  const q='[out:json][timeout:18];(nwr(around:'+plan.radius+','+geo.lat+','+geo.lon+')["tourism"~"attraction|museum|gallery|viewpoint|zoo|theme_park|aquarium|artwork"]["name"];nwr(around:'+plan.radius+','+geo.lat+','+geo.lon+')["historic"]["name"];nwr(around:'+plan.radius+','+geo.lat+','+geo.lon+')["leisure"="park"]["name"];);out center tags 50;';
   try{
-   $("searchStatus").textContent=i===0?"Consultando atrações próximas…": "O primeiro catálogo demorou ou falhou. Tentando servidor alternativo…";
-   const r=await fetchWithTimeout(endpoints[i],{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded;charset=UTF-8"},body:"data="+encodeURIComponent(q)},15000,"O catálogo de atrações");
-   if(!r.ok)throw new Error("Catálogo geográfico HTTP "+r.status);
-   const d=await r.json();const seen=new Set();
-   const rows=(d.elements||[]).map(el=>{const t=el.tags||{},name=safeText(t["name:pt"]||t.name||t["name:en"]),lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(!name||!Number.isFinite(lat)||!Number.isFinite(lon)||seen.has(name.toLowerCase()))return null;seen.add(name.toLowerCase());const cat=categoryFor(t);const address=[t["addr:street"],t["addr:housenumber"],t["addr:city"]].filter(Boolean).join(", ");return [el.type+"-"+el.id,name,emojiFor(cat),cat,safeText(t.description||t["description:en"]||t.cuisine||"Ponto de interesse mapeado no OpenStreetMap."),0,lat,lon,{address,website:t.website||t["contact:website"]||"",wikipedia:t.wikipedia||"",opening:t.opening_hours||"",osm:"https://www.openstreetmap.org/"+el.type+"/"+el.id}] }).filter(Boolean);
+   $("searchStatus").textContent=i===0?"Buscando atrações, museus e parques próximos…":"O servidor principal está lento. Tentando uma consulta reduzida em servidor alternativo…";
+   const r=await fetchWithTimeout(plan.endpoint,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded;charset=UTF-8"},body:"data="+encodeURIComponent(q)},plan.timeout,"A consulta de atrações");
+   if(!r.ok)throw new Error("Servidor de atrações HTTP "+r.status);
+   const d=await r.json();if(d.remark)throw new Error("O catálogo geográfico recusou ou interrompeu a consulta: "+d.remark);
+   const seen=new Set();
+   const rows=(d.elements||[]).map(el=>{const t=el.tags||{},name=safeText(t["name:pt"]||t.name||t["name:en"]),lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(!name||!Number.isFinite(lat)||!Number.isFinite(lon)||seen.has(name.toLowerCase()))return null;seen.add(name.toLowerCase());const cat=categoryFor(t);const address=[t["addr:street"],t["addr:housenumber"],t["addr:city"]].filter(Boolean).join(", ");return [el.type+"-"+el.id,name,emojiFor(cat),cat,safeText(t.description||t["description:en"]||"Ponto de interesse mapeado no OpenStreetMap."),0,lat,lon,{address,website:t.website||t["contact:website"]||"",wikipedia:t.wikipedia||"",opening:t.opening_hours||"",osm:"https://www.openstreetmap.org/"+el.type+"/"+el.id}] }).filter(Boolean);
    rows.sort((a,b)=>Number(/Atração|Museu|História/.test(b[3]))-Number(/Atração|Museu|História/.test(a[3])));
-   if(!rows.length)throw new Error("Nenhum ponto de interesse mapeado foi encontrado próximo ao destino.");
+   if(!rows.length)throw new Error("Nenhuma atração nomeada foi encontrada no raio pesquisado.");
    cacheSet(key,rows);return rows
   }catch(e){last=e}
  }
- throw new Error("Não foi possível carregar as atrações nos servidores públicos. "+(last?.message||"Tente novamente mais tarde."))
+ throw new Error("Os servidores públicos de atrações não responderam a tempo ou recusaram a consulta. "+(last?.message||"Tente novamente mais tarde.")+" A busca foi reduzida para priorizar atrações, museus, locais históricos e parques.")
 }
 async function searchRealPlaces(place){$("searchStatus").textContent="Localizando destino…";const geo=await geocode(place);$("searchStatus").textContent="Destino localizado. Consultando atrações e estabelecimentos próximos…";const rows=await searchOpenPlaces(place,geo);if(!rows.length)throw new Error("Nenhum ponto de interesse mapeado foi encontrado próximo ao destino.");return rows}
 function tripAdvisorUrl(name){return "https://www.tripadvisor.com/Search?q="+encodeURIComponent(name+" "+(trip?.destination||""))}
