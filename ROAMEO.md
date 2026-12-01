@@ -8,6 +8,7 @@ Planejador gratuito de viagens em grupo.
 - Cada atração permite abrir uma pesquisa direta no Tripadvisor e consultar o objeto correspondente no OpenStreetMap.
 - Quando mapeados, endereço, site e horário são apresentados.
 - Cache local de seis horas reduz chamadas repetidas.
+- Resultados, votos e roteiro ficam salvos localmente no navegador.
 - Não exige chave de API, IA paga, backend pago ou assinatura.
 
 ## Tripadvisor
