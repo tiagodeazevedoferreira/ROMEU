@@ -4,6 +4,6 @@
 
 Acesse: https://tiagodeazevedoferreira.github.io/ROMEU/
 
-Pesquisa de pontos de interesse com OpenStreetMap, consulta externa ao Tripadvisor, votos locais, roteiro por proximidade, mapas e links de rotas.
+Digite qualquer destino (cidade e país) para pesquisar atrações reais via OpenStreetMap. O Tripadvisor é acessado por links externos nos resultados. Inclui votos locais, roteiro por proximidade, mapas e links de rota.
 
-Consulte [ROAMEO.md](./ROAMEO.md) para fontes, políticas de uso e limitações conhecidas.
+Documentação: [ROAMEO.md](./ROAMEO.md).
