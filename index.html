@@ -29,12 +29,42 @@ const CACHE_TTL=6*60*60*1000;
 function cacheGet(key){try{const x=JSON.parse(localStorage.getItem("roameo-cache-"+key));return x&&Date.now()-x.t<CACHE_TTL?x.v:null}catch{return null}}
 function cacheSet(key,value){try{localStorage.setItem("roameo-cache-"+key,JSON.stringify({t:Date.now(),v:value}))}catch{}}
 function safeText(v){return String(v||"").replace(/[<>]/g,"").trim()}
-async function geocode(place){place=place.trim();if(!place)throw new Error("Digite um destino antes de pesquisar.");const key="geo-"+place.toLocaleLowerCase("pt-BR");let c=cacheGet(key);if(c)return c;const u="https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&q="+encodeURIComponent(place);const r=await fetch(u,{headers:{"Accept":"application/json"}});if(!r.ok)throw new Error("Serviço de localização HTTP "+r.status);const d=await r.json();if(!d.length)throw new Error("Destino não encontrado. Informe cidade e país.");const g={lat:Number(d[0].lat),lon:Number(d[0].lon),label:d[0].display_name};cacheSet(key,g);return g}
+async function fetchWithTimeout(url,options={},timeoutMs=15000,label="Serviço externo"){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),timeoutMs);
+ try{return await fetch(url,{...options,signal:controller.signal})}
+ catch(error){if(error.name==="AbortError")throw new Error(label+" demorou mais de "+Math.round(timeoutMs/1000)+" segundos para responder.");throw error}
+ finally{clearTimeout(timer)}
+}
+async function geocode(place){
+ place=place.trim();if(!place)throw new Error("Digite um destino antes de pesquisar.");
+ const key="geo-"+place.toLocaleLowerCase("pt-BR");let c=cacheGet(key);if(c)return c;
+ const u="https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&q="+encodeURIComponent(place);
+ const r=await fetchWithTimeout(u,{headers:{"Accept":"application/json"}},12000,"A localização do destino");
+ if(!r.ok)throw new Error("Serviço de localização HTTP "+r.status);
+ const d=await r.json();if(!d.length)throw new Error("Destino não encontrado. Informe cidade e país.");
+ const g={lat:Number(d[0].lat),lon:Number(d[0].lon),label:d[0].display_name};cacheSet(key,g);return g
+}
 function categoryFor(t){if(t.tourism==="museum"||t.amenity==="arts_centre")return "Museu e cultura";if(t.historic)return "História";if(t.tourism==="viewpoint")return "Miradouro";if(t.tourism==="zoo"||t.leisure==="park")return "Natureza e lazer";if(t.amenity==="restaurant"||t.amenity==="cafe")return "Gastronomia";return t.tourism||t.amenity||t.leisure||"Ponto de interesse"}
 function emojiFor(c){if(/museu|cultura/i.test(c))return "🖼️";if(/história/i.test(c))return "🏛️";if(/miradouro/i.test(c))return "🌅";if(/natureza|lazer/i.test(c))return "🌳";if(/gastronomia/i.test(c))return "🍽️";return "📍"}
-async function searchOpenPlaces(place,geo){const key="poi-"+place.toLocaleLowerCase("pt-BR");let cached=cacheGet(key);if(cached)return cached;const q='[out:json][timeout:25];(nwr(around:12000,'+geo.lat+','+geo.lon+')["tourism"~"attraction|museum|gallery|viewpoint|zoo|theme_park|aquarium|artwork"];nwr(around:12000,'+geo.lat+','+geo.lon+')["historic"];nwr(around:12000,'+geo.lat+','+geo.lon+')["leisure"="park"];nwr(around:12000,'+geo.lat+','+geo.lon+')["amenity"~"restaurant|cafe"];);out center tags 60;';let last;
-for(const endpoint of ["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"]){try{const r=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded;charset=UTF-8"},body:"data="+encodeURIComponent(q)});if(!r.ok)throw new Error("Catálogo geográfico HTTP "+r.status);const d=await r.json();const seen=new Set();const rows=(d.elements||[]).map(el=>{const t=el.tags||{},name=safeText(t["name:pt"]||t.name||t["name:en"]),lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(!name||!Number.isFinite(lat)||!Number.isFinite(lon)||seen.has(name.toLowerCase()))return null;seen.add(name.toLowerCase());const cat=categoryFor(t);const address=[t["addr:street"],t["addr:housenumber"],t["addr:city"]].filter(Boolean).join(", ");return [el.type+"-"+el.id,name,emojiFor(cat),cat,safeText(t.description||t["description:en"]||t.cuisine||"Ponto de interesse mapeado no OpenStreetMap."),0,lat,lon,{address,website:t.website||t["contact:website"]||"",wikipedia:t.wikipedia||"",opening:t.opening_hours||"",osm:"https://www.openstreetmap.org/"+el.type+"/"+el.id}] }).filter(Boolean);rows.sort((a,b)=>Number(/Atração|Museu|História/.test(b[3]))-Number(/Atração|Museu|História/.test(a[3])));cacheSet(key,rows);return rows}catch(e){last=e}}
-throw last||new Error("Serviços de dados abertos indisponíveis")}
+async function searchOpenPlaces(place,geo){
+ const key="poi-"+place.toLocaleLowerCase("pt-BR");let cached=cacheGet(key);if(cached)return cached;
+ const q='[out:json][timeout:25];(nwr(around:12000,'+geo.lat+','+geo.lon+')["tourism"~"attraction|museum|gallery|viewpoint|zoo|theme_park|aquarium|artwork"];nwr(around:12000,'+geo.lat+','+geo.lon+')["historic"];nwr(around:12000,'+geo.lat+','+geo.lon+')["leisure"="park"];nwr(around:12000,'+geo.lat+','+geo.lon+')["amenity"~"restaurant|cafe"];);out center tags 60;';
+ const endpoints=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"];let last;
+ for(let i=0;i<endpoints.length;i++){
+  try{
+   $("searchStatus").textContent=i===0?"Consultando atrações próximas…": "O primeiro catálogo demorou ou falhou. Tentando servidor alternativo…";
+   const r=await fetchWithTimeout(endpoints[i],{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded;charset=UTF-8"},body:"data="+encodeURIComponent(q)},15000,"O catálogo de atrações");
+   if(!r.ok)throw new Error("Catálogo geográfico HTTP "+r.status);
+   const d=await r.json();const seen=new Set();
+   const rows=(d.elements||[]).map(el=>{const t=el.tags||{},name=safeText(t["name:pt"]||t.name||t["name:en"]),lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(!name||!Number.isFinite(lat)||!Number.isFinite(lon)||seen.has(name.toLowerCase()))return null;seen.add(name.toLowerCase());const cat=categoryFor(t);const address=[t["addr:street"],t["addr:housenumber"],t["addr:city"]].filter(Boolean).join(", ");return [el.type+"-"+el.id,name,emojiFor(cat),cat,safeText(t.description||t["description:en"]||t.cuisine||"Ponto de interesse mapeado no OpenStreetMap."),0,lat,lon,{address,website:t.website||t["contact:website"]||"",wikipedia:t.wikipedia||"",opening:t.opening_hours||"",osm:"https://www.openstreetmap.org/"+el.type+"/"+el.id}] }).filter(Boolean);
+   rows.sort((a,b)=>Number(/Atração|Museu|História/.test(b[3]))-Number(/Atração|Museu|História/.test(a[3])));
+   if(!rows.length)throw new Error("Nenhum ponto de interesse mapeado foi encontrado próximo ao destino.");
+   cacheSet(key,rows);return rows
+  }catch(e){last=e}
+ }
+ throw new Error("Não foi possível carregar as atrações nos servidores públicos. "+(last?.message||"Tente novamente mais tarde."))
+}
 async function searchRealPlaces(place){$("searchStatus").textContent="Localizando destino…";const geo=await geocode(place);$("searchStatus").textContent="Destino localizado. Consultando atrações e estabelecimentos próximos…";const rows=await searchOpenPlaces(place,geo);if(!rows.length)throw new Error("Nenhum ponto de interesse mapeado foi encontrado próximo ao destino.");return rows}
 function tripAdvisorUrl(name){return "https://www.tripadvisor.com/Search?q="+encodeURIComponent(name+" "+(trip?.destination||""))}
 
